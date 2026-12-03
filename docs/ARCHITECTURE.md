@@ -51,4 +51,4 @@ flowchart TD
   honestly: anything irreversible, financial or external → `Risk.HIGH`.
 * **Real model:** `AGENT_LLM_MODEL=anthropic:<model>` (install `.[anthropic]`) or `openai:<model>`.
 * **Real vector store:** replace `KnowledgeStore.search`, keep tenant/role filtering *inside the query*.
-* **Multi-replica:** move `RateLimiter`, `TokenBudget`, `ApprovalRegistry` to Redis/Postgres.
+* **Multi-replica:** set `AGENT_REDIS_URL` (shared limits/budgets) and a Postgres URL (approvals, audit). Done; see `docs/DEPLOY.md`.

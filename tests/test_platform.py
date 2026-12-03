@@ -110,3 +110,11 @@ def test_tool_args_are_strict():
         RefundArgs(order_id="ORD-1001", amount="1", reason="abc", tenant_id="globex")
     with pytest.raises(Exception):  # noqa: B017 - bad id / negative amount
         RefundArgs(order_id="1001; DROP TABLE", amount="-5", reason="abc")
+
+
+def test_aws_runtime_requires_a_durable_audit_store_in_prod():
+    base = dict(env="prod", jwt_secret="x" * 40, llm_model="bedrock:anthropic.claude-3-5-sonnet-20241022-v2:0",
+                aws_region="us-east-1", checkpoint_url="postgresql://u:p@h/db", runtime="aws")  # fmt: skip
+    with pytest.raises(ValueError, match="AGENT_AUDIT_BACKEND must be postgres or both"):
+        Settings(**base)  # container disks vanish, so a file-only audit trail would too
+    assert Settings(**base, audit_backend="postgres").audit_backend == "postgres"

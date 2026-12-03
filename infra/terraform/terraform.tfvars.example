@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars (git-ignored) and fill in. Nothing here is a secret.
+aws_region      = "us-east-1"
+vpc_id          = "vpc-0123456789abcdef0"
+task_subnet_ids = ["subnet-aaaa1111", "subnet-bbbb2222"] # private, two AZs, with NAT or VPC endpoints
+alb_subnet_ids  = ["subnet-cccc3333", "subnet-dddd4444"]
+certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+
+# alb_internal      = true            # reachable only from inside the VPC (default)
+# alb_ingress_cidrs = ["10.0.0.0/16"] # who may reach it
+# desired_count     = 0               # 0 = create everything but run nothing (default)

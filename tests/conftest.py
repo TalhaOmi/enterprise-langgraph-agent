@@ -1,3 +1,6 @@
+import os
+import uuid
+
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
@@ -46,3 +49,36 @@ def run(graph, text, principal=None, thread="t1", rid="req-1"):
 
 def last_text(state):
     return str(state.values["messages"][-1].content)
+
+
+# --- optional real services (CI provides them; locally set the env vars to run these tests) ------
+# AGENT_TEST_POSTGRES_URL=postgresql://user:pass@localhost:5432/agent
+# AGENT_TEST_REDIS_URL=redis://localhost:6379/0
+needs_postgres = pytest.mark.skipif(
+    not os.environ.get("AGENT_TEST_POSTGRES_URL"), reason="AGENT_TEST_POSTGRES_URL not set"
+)
+needs_redis = pytest.mark.skipif(not os.environ.get("AGENT_TEST_REDIS_URL"), reason="AGENT_TEST_REDIS_URL not set")
+
+
+@pytest.fixture
+def pg_url():
+    """A throwaway schema per test, so tests never see each other's rows."""
+    import psycopg
+
+    base = os.environ["AGENT_TEST_POSTGRES_URL"]
+    schema = "t_" + uuid.uuid4().hex[:12]
+    with psycopg.connect(base, autocommit=True) as conn:
+        conn.execute(f'CREATE SCHEMA "{schema}"')
+    sep = "&" if "?" in base else "?"
+    yield f"{base}{sep}options=-csearch_path%3D{schema}"
+    with psycopg.connect(base, autocommit=True) as conn:
+        conn.execute(f'DROP SCHEMA "{schema}" CASCADE')
+
+
+@pytest.fixture
+def redis_url():
+    import redis
+
+    url = os.environ["AGENT_TEST_REDIS_URL"]
+    yield url
+    redis.Redis.from_url(url).close()

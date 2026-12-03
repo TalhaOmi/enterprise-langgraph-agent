@@ -1,3 +1,8 @@
+# Local-first stack: the agent, PostgreSQL (checkpoints, approvals, audit) and Redis (shared limits).
+#   cp .env.example .env   # then set DB_PASSWORD, REDIS_PASSWORD, AGENT_JWT_SECRET
+#   docker compose up --build                       # agent + Postgres + Redis, fake model
+#   docker compose --profile ollama up --build      # ... plus a local Ollama model server
+# Nothing is published except the API on 127.0.0.1:8000. No cloud account is needed.
 services:
   db:
     image: postgres:16
@@ -7,26 +12,68 @@ services:
       POSTGRES_DB: agent
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U agent"]
+      test: ["CMD-SHELL", "pg_isready -U agent -d agent"]
       interval: 5s
+      timeout: 3s
       retries: 10
+
+  redis:
+    image: redis:7-alpine
+    # AOF on so a restart keeps rate-limit and budget counters; noeviction so counters are never silently dropped.
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD}", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ollama:  # optional local model server: `--profile ollama`, then `docker compose exec ollama ollama pull llama3.1`
+    profiles: ["ollama"]
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest}  # pin a version tag for anything beyond experiments
+    volumes: [ollamadata:/root/.ollama]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   api:
-    build: .
+    build:
+      context: .
+      args:
+        EXTRAS: ${EXTRAS:-postgres,redis,ollama,bedrock}
     depends_on:
       db: {condition: service_healthy}
-    ports: ["8000:8000"]
+      redis: {condition: service_healthy}
+    ports: ["127.0.0.1:8000:8000"]
     environment:
       AGENT_ENV: ${AGENT_ENV:-dev}
-      AGENT_LLM_MODEL: ${AGENT_LLM_MODEL:-fake}
+      AGENT_RUNTIME: local
+      AGENT_LLM_MODEL: ${AGENT_LLM_MODEL:-fake}  # e.g. ollama:llama3.1
+      # Inside compose the Ollama service is reachable by name. To use Ollama running on the host instead:
+      #   AGENT_OLLAMA_BASE_URL=http://host.docker.internal:11434
+      AGENT_OLLAMA_BASE_URL: ${AGENT_OLLAMA_BASE_URL:-http://ollama:11434}
       AGENT_JWT_SECRET: ${AGENT_JWT_SECRET:?set AGENT_JWT_SECRET}
       AGENT_CHECKPOINT_URL: postgresql://agent:${DB_PASSWORD}@db:5432/agent
+      AGENT_DATABASE_URL: postgresql://agent:${DB_PASSWORD}@db:5432/agent
+      AGENT_AUDIT_BACKEND: ${AGENT_AUDIT_BACKEND:-both}
+      AGENT_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      AGENT_RATE_LIMIT_PER_MINUTE: ${AGENT_RATE_LIMIT_PER_MINUTE:-30}
+      AGENT_DAILY_TOKEN_BUDGET_PER_USER: ${AGENT_DAILY_TOKEN_BUDGET_PER_USER:-200000}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    extra_hosts: ["host.docker.internal:host-gateway"]  # lets the container reach an Ollama on the host (Linux too)
     volumes: [auditdata:/data]
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
 volumes:
   pgdata:
+  redisdata:
   auditdata:
+  ollamadata:

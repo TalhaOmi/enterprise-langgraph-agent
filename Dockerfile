@@ -3,7 +3,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY pyproject.toml ./
 COPY src ./src
-RUN pip install --no-cache-dir ".[postgres]" \
+# Providers are optional extras; trim EXTRAS (e.g. --build-arg EXTRAS=postgres,redis,ollama) for a smaller image.
+ARG EXTRAS=postgres,redis,ollama,bedrock
+RUN pip install --no-cache-dir ".[${EXTRAS}]" \
  && useradd --create-home --uid 10001 app && mkdir /data && chown app /data
 USER app
 ENV AGENT_AUDIT_LOG_PATH=/data/audit.log.jsonl AGENT_KILL_SWITCH_FILE=/data/.kill_switch

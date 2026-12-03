@@ -281,5 +281,114 @@
     "design": "scripts/smoke_test.py",
     "tests": [],
     "method": "Demonstration"
+  },
+  {
+    "id": "REQ-025",
+    "area": "Approvals",
+    "text": "The system shall store each pending approval in PostgreSQL when a database is configured, shall keep it across a restart, and shall accept exactly one decision for it, even from concurrent approvers or replicas.",
+    "need": "A person's approval must not be lost, duplicated or applied twice",
+    "design": "api.py PostgresApprovalRegistry (atomic UPDATE ... WHERE status='pending')",
+    "tests": [
+      "tests/test_approval_persistence.py::test_pending_approval_survives_a_restart_and_is_decided_once",
+      "tests/test_approval_persistence.py::test_two_replicas_share_pending_approvals",
+      "tests/test_approval_persistence.py::test_exactly_one_of_many_concurrent_claimers_wins",
+      "tests/test_approval_persistence.py::test_startup_releases_claims_orphaned_by_a_crash",
+      "tests/test_approval_persistence.py::test_release_after_failure_and_after_completion"
+    ],
+    "method": "Test"
+  },
+  {
+    "id": "REQ-026",
+    "area": "Cost control",
+    "text": "The system shall enforce the per-user rate limit and the daily token budget across all replicas by using Redis, with time taken from the Redis server.",
+    "need": "N replicas must not mean N times the limit",
+    "design": "controls.py RedisRateLimiter (atomic Lua) and RedisTokenBudget",
+    "tests": [
+      "tests/test_distributed_limits.py::test_two_replicas_share_one_rate_limit",
+      "tests/test_distributed_limits.py::test_concurrent_callers_cannot_exceed_the_limit",
+      "tests/test_distributed_limits.py::test_token_budget_is_shared_and_expires",
+      "tests/test_distributed_limits.py::test_api_replicas_share_limits_and_budget"
+    ],
+    "method": "Test"
+  },
+  {
+    "id": "REQ-027",
+    "area": "Cost control",
+    "text": "If the limits store is unreachable, then the system shall refuse the request with 503 and record the event, unless fail-open is configured.",
+    "need": "Fail closed; an outage must not remove the cost controls silently",
+    "design": "api.py admit(); AGENT_LIMITS_FAIL_OPEN",
+    "tests": [
+      "tests/test_distributed_limits.py::test_api_fails_closed_when_the_limit_store_is_down",
+      "tests/test_distributed_limits.py::test_api_can_be_told_to_fail_open",
+      "tests/test_distributed_limits.py::test_unreachable_redis_raises_one_clear_error"
+    ],
+    "method": "Test"
+  },
+  {
+    "id": "REQ-028",
+    "area": "Audit",
+    "text": "The system shall write each audit event to an append-only PostgreSQL table with one hash chain across replicas, and shall detect edits, deletions and changed columns.",
+    "need": "Tamper-evident, queryable audit trail that outlives the container",
+    "design": "audit.py _PostgresSink, verify_postgres, append-only triggers",
+    "tests": [
+      "tests/test_audit_postgres.py::test_one_chain_for_many_concurrent_writers_across_replicas",
+      "tests/test_audit_postgres.py::test_table_refuses_update_delete_and_truncate",
+      "tests/test_audit_postgres.py::test_tampering_is_detected_even_if_the_guard_trigger_is_removed",
+      "tests/test_audit_postgres.py::test_editing_only_a_queryable_column_is_detected",
+      "tests/test_audit_postgres.py::test_deleting_a_row_is_detected",
+      "tests/test_audit_postgres.py::test_failed_database_write_fails_closed_and_leaves_no_file_line"
+    ],
+    "method": "Test"
+  },
+  {
+    "id": "REQ-029",
+    "area": "Model",
+    "text": "Where the model is ollama:<model>, the system shall call the configured Ollama server with temperature 0 and every guardrail still in the path, and if the server fails it shall fail closed with a generic message.",
+    "need": "Run locally with no data leaving the machine and no cloud cost",
+    "design": "llm.py _ollama",
+    "tests": [
+      "tests/test_ollama_provider.py::test_factory_builds_chat_ollama_with_our_settings",
+      "tests/test_ollama_provider.py::test_plain_text_round_trip_over_http",
+      "tests/test_ollama_provider.py::test_tool_call_is_parsed",
+      "tests/test_ollama_provider.py::test_whole_agent_graph_runs_on_ollama",
+      "tests/test_ollama_provider.py::test_provider_outage_fails_closed_without_leaking_details"
+    ],
+    "method": "Test"
+  },
+  {
+    "id": "REQ-030",
+    "area": "Model",
+    "text": "Where the model is bedrock:<model id>, the system shall take AWS credentials only from the AWS default credential chain, and if Bedrock fails it shall fail closed with a generic message.",
+    "need": "Optional AWS model use without keys in configuration",
+    "design": "llm.py _bedrock",
+    "tests": [
+      "tests/test_bedrock_provider.py::test_factory_builds_chat_bedrock_converse",
+      "tests/test_bedrock_provider.py::test_no_credentials_are_ever_taken_from_settings",
+      "tests/test_bedrock_provider.py::test_converse_round_trip_is_signed_and_parsed",
+      "tests/test_bedrock_provider.py::test_whole_agent_graph_runs_on_bedrock",
+      "tests/test_bedrock_provider.py::test_throttling_fails_closed_without_leaking_details"
+    ],
+    "method": "Test"
+  },
+  {
+    "id": "REQ-031",
+    "area": "Configuration",
+    "text": "If the environment is prod and more than one replica is configured without Redis and Postgres, or the runtime is aws with a file-only audit store, then the system shall refuse to start.",
+    "need": "Unsafe multi-instance and ephemeral-disk setups must not boot",
+    "design": "config.py model_validator",
+    "tests": [
+      "tests/test_distributed_limits.py::test_prod_with_several_replicas_requires_shared_state",
+      "tests/test_platform.py::test_aws_runtime_requires_a_durable_audit_store_in_prod"
+    ],
+    "method": "Test"
+  },
+  {
+    "id": "REQ-032",
+    "area": "Operations",
+    "text": "After every deployment of the container stack, the operator shall run the integration test, which restarts the agent, and all checks shall pass.",
+    "need": "State must really live in Postgres and Redis, not in the process",
+    "design": "scripts/integration_test.py; CI job container",
+    "tests": [],
+    "method": "Demonstration"
   }
 ]

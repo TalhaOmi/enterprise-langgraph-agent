@@ -7,3 +7,8 @@ __pycache__/
 *.egg-info/
 audit.log*.jsonl
 .kill_switch
+junit.xml
+.terraform/
+*.tfstate*
+*.tfvars
+!*.tfvars.example

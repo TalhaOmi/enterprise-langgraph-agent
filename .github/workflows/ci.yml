@@ -1,13 +1,96 @@
 name: ci
 on: [push, pull_request]
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    # Real PostgreSQL and Redis, so the durable-approval, audit and shared-limit tests run instead of skipping.
+    services:
+      postgres:
+        image: postgres:16
+        env: {POSTGRES_USER: agent, POSTGRES_PASSWORD: ci-only, POSTGRES_DB: agent}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agent" --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      AGENT_TEST_POSTGRES_URL: postgresql://agent:ci-only@localhost:5432/agent
+      AGENT_TEST_REDIS_URL: redis://localhost:6379/0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -e ".[dev]" pip-audit
+      - run: pip install -e ".[dev,postgres,redis,ollama,bedrock]" pip-audit
       - run: ruff check . && ruff format --check .
-      - run: python -m pytest -q          # includes the red-team regression gate
-      - run: pip-audit                    # supply-chain check (OWASP LLM03)
+      - run: python -m pytest -q --junitxml=junit.xml   # includes the red-team gate and the Postgres/Redis tests
+      - run: python scripts/trace_check.py --junit junit.xml   # requirements <-> tests traceability
+      - run: pip-audit                                  # supply-chain check (OWASP LLM03)
+
+  container:
+    # Builds the real image and runs the whole compose stack: agent + PostgreSQL + Redis.
+    runs-on: ubuntu-latest
+    needs: test
+    env:
+      COMPOSE_PROJECT_NAME: ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Create a throwaway .env for compose
+        run: |
+          {
+            echo "DB_PASSWORD=$(openssl rand -hex 16)"
+            echo "REDIS_PASSWORD=$(openssl rand -hex 16)"
+            echo "AGENT_JWT_SECRET=$(openssl rand -hex 32)"
+            echo "AGENT_RATE_LIMIT_PER_MINUTE=5"
+          } > .env
+      - name: Validate the compose file
+        run: docker compose config -q
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait --wait-timeout 240
+      - name: Mint tokens (CI only; the stack uses the same secret)
+        run: |
+          pip install -e . >/dev/null
+          set -a; . ./.env; set +a
+          python - >> "$GITHUB_ENV" <<'PY'
+          from ent_agent.auth import issue_token
+          from ent_agent.config import Settings
+          s = Settings()
+          print("SMOKE_USER_TOKEN=" + issue_token(s, "dave", "acme", ["support_agent"]))
+          print("SMOKE_APPROVER_TOKEN=" + issue_token(s, "bob", "acme", ["approver"]))
+          print("INT_USER_TOKEN=" + issue_token(s, "carol", "acme", ["support_agent"]))
+          print("INT_APPROVER_TOKEN=" + issue_token(s, "bob", "acme", ["approver"]))
+          PY
+      - name: Smoke test (9 checks)
+        run: python scripts/smoke_test.py http://127.0.0.1:8000
+      - name: Integration test (state survives a container restart)
+        run: python scripts/integration_test.py http://127.0.0.1:8000 --restart "docker compose restart api" --rate-limit 5
+      - name: Audit chain in Postgres and in the file volume is intact
+        run: |
+          docker compose exec -T api sh -c 'python -m ent_agent.audit --db "$AGENT_DATABASE_URL"'
+          docker compose exec -T api python -m ent_agent.audit --file /data/audit.log.jsonl
+          docker compose exec -T db psql -U agent -d agent -Atc "select count(*) from audit_events" | grep -Eq '^[1-9][0-9]*$'
+      - name: Container logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail 200
+      - name: Tear down
+        if: always()
+        run: docker compose down -v
+
+  terraform:
+    # Static checks only. Nothing is ever applied to AWS by CI.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: {terraform_version: "1.9.8"}
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate

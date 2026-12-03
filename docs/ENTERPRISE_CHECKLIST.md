@@ -51,7 +51,9 @@ infrastructure. Legend: ✅ implemented + tested here · 🔶 you must provide/o
 | Per-request token cap, per-user daily budget | ✅ | `tokens_used`, `TokenBudget` |
 | Per-user rate limit | ✅ | `RateLimiter` |
 | Circuit breaker around the model provider, generic errors to users | ✅ | `CircuitBreaker`, `AgentNodes.agent` |
-| Redis-backed limits for multi-replica deployments | 🔶 | same interfaces |
+| Redis-backed limits for multi-replica deployments | ✅ | `controls.py` `RedisRateLimiter`, `RedisTokenBudget`; `tests/test_distributed_limits.py` |
+| Durable human-approval state, one decision per approval | ✅ | `api.py` `PostgresApprovalRegistry`; `tests/test_approval_persistence.py` |
+| Persistent, tamper-evident audit store | ✅ | `audit.py` Postgres sink; `tests/test_audit_postgres.py` |
 | Provider failover / semantic cache | 🔶 | wrap `get_llm` |
 | Kill switch (file or env) that stops model + tool activity without redeploy | ✅ | `controls.py`, `docs/RUNBOOK.md` |
 

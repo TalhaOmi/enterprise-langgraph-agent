@@ -19,13 +19,18 @@ Client ─JWT─▶ API (authN · kill switch · rate limit · budget)
 ```bash
 python -m venv .venv && source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
-make test                    # 97 tests incl. red-team suite, no network needed (+1 opt-in Postgres test)
+make test                    # offline: red-team suite, provider wiring, in-memory paths (Postgres/Redis tests skip)
+make test-services           # also runs the PostgreSQL and Redis tests (see the Makefile for the two docker run lines)
 python scripts/demo.py       # guided walkthrough: grounded answer, injection refused, approval flow
 make run                     # API on http://localhost:8000  (docs at /docs in dev)
 ```
 
 Real model: `pip install -e ".[anthropic]"` (or `.[openai]`), then set
 `AGENT_LLM_MODEL=anthropic:<model-name>` and the provider's API key env var.
+
+Local model, no cloud and no cost: `pip install -e ".[ollama]"`, run Ollama, then
+`AGENT_LLM_MODEL=ollama:llama3.1`. Optional AWS Bedrock: `.[bedrock]`,
+`AGENT_LLM_MODEL=bedrock:<model id>` and `AGENT_AWS_REGION` (credentials from the normal AWS chain).
 
 ## What is in the box
 
@@ -35,15 +40,15 @@ Real model: `pip install -e ".[anthropic]"` (or `.[openai]`), then set
 | Output guardrails | canary leak detection, secret block, PII redaction, markup stripping, citation grounding, bounded retry → safe fallback |
 | Agency control | role→tool allowlists, risk tiers, strict arg schemas, policy-as-code, **human approval** with separation of duties |
 | RAG safety | tenant+role filter before ranking, provenance, integrity hashes, untrusted-content sanitising |
-| Cost/abuse | step cap, token cap, rate limit, daily budget, circuit breaker, kill switch |
+| Cost/abuse | step cap, token cap, rate limit, daily budget (Redis-shared across replicas, fail closed), circuit breaker, kill switch |
 | Identity | short-lived JWT (pinned alg, aud/iss/exp required); identity never comes from the model |
-| Audit | hash-chained JSONL (`AuditLog.verify`), fingerprints instead of raw prompts |
-| State | LangGraph checkpointer (in-memory dev, Postgres prod) so approvals survive restarts |
+| Audit | hash-chained, fingerprints instead of raw prompts; JSONL file and/or an append-only PostgreSQL table (`python -m ent_agent.audit --db ...` verifies it) |
+| State | LangGraph checkpointer and the approvals table in Postgres (in-memory only in dev/test), so approvals survive restarts and are shared by replicas |
 | Quality | pytest suite + `evals/redteam_cases.jsonl` regression set, ruff, CI with `pip-audit` |
 | Governance | `docs/ENTERPRISE_CHECKLIST.md` (rules from the research, mapped to code), runbook |
 
 Read **`docs/ENTERPRISE_CHECKLIST.md`** first: it lists every rule, where it lives in the code, and
-what *you* still have to provide (SSO, SIEM, Redis, DPIA, EU AI Act classification…).
+what *you* still have to provide (SSO, SIEM, DPIA, EU AI Act classification…).
 
 ## API
 
@@ -73,17 +78,20 @@ docs/               checklist · architecture · runbook
 
 ## Deploy
 
-`docker compose up --build` starts the API + Postgres. For production set (see `.env.example`):
-`AGENT_ENV=prod`, a random `AGENT_JWT_SECRET`, a real `AGENT_LLM_MODEL`, and `AGENT_CHECKPOINT_URL`.
-The app **refuses to boot in prod** with any insecure default. Install `.[postgres]` for the durable
-checkpointer. It is covered by an opt-in durability test (`make test-postgres`) that proves a pending approval
-survives a process restart and the refund still runs exactly once.
+`make up` starts the API + PostgreSQL + Redis locally (add `make up-ollama` for a local model). For production set
+(see `.env.example`): `AGENT_ENV=prod`, a random `AGENT_JWT_SECRET`, a real `AGENT_LLM_MODEL`, and
+`AGENT_CHECKPOINT_URL`; with more than one replica also `AGENT_REDIS_URL`. The app **refuses to boot in prod**
+with any insecure default. Durability is proven by tests against real Postgres and Redis and by
+`scripts/integration_test.py`, which restarts the agent and checks that a pending approval and the rate limit survive.
+**`docs/DEPLOY.md` lists exactly what was and was not verified** (the container image and the optional AWS
+Terraform in `infra/terraform` were not run by the author). AWS is optional: `docs/AWS_ARCHITECTURE.md`.
 
 ## Honest limits
 
 * Regex injection/PII detection is a baseline. Add an ML detector and an LLM-judge for groundedness
   where risk justifies the latency and cost.
-* Rate-limit, budget and approval registries are in-memory; use Redis/Postgres for >1 replica.
+* Without `AGENT_REDIS_URL` and a Postgres URL, rate limits, budgets and approvals live in process memory (fine for
+  one local instance; prod refuses more than one replica in that state).
 * The tests prove the *architecture* behaves with a scripted model; run the red-team set against your
   real model and prompts before launch and keep growing it.
 * This is engineering scaffolding, not legal advice: compliance items in section 7 of the checklist need your counsel.
