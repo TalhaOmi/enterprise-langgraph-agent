@@ -107,7 +107,3 @@ Terraform in `infra/terraform` were not run by the author). AWS is optional: `do
 ## Systems engineering artefacts
 
 `docs/se/` holds the requirements (`requirements.json`, EARS style, with IDs), the generated traceability matrix, an FMEA, an interface control document and change-control rules. `python scripts/trace_check.py` lints requirement wording, confirms every linked test exists, and (with `--junit`) reports each requirement as verified or not. CI runs it.
-
-## Course
-
-`course/` holds the tested step-by-step solution code for the interactive LangGraph course (modules 4 to 22: RAG, advanced RAG, observability, multi-agent and memory, evaluation).

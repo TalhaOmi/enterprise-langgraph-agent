@@ -229,7 +229,7 @@ resource "aws_lb" "this" {
   security_groups            = [aws_security_group.alb.id]
   subnets                    = var.alb_subnet_ids
   drop_invalid_header_fields = true
-  deletion_protection        = var.deletion_protection
+  enable_deletion_protection = var.deletion_protection
 }
 
 resource "aws_lb_target_group" "api" {
