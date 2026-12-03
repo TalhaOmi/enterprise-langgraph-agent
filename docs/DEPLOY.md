@@ -20,9 +20,9 @@ Read this before trusting any step below.
 | Audit trail in Postgres is one tamper-evident chain | **Verified** | Tests against real PostgreSQL 16: concurrent writers, edits, deleted rows, edited columns |
 | The app + PostgreSQL + Redis work together, including a restart | **Verified** | `scripts/integration_test.py` 8/8 and `scripts/smoke_test.py` 9/9 against the app run as a normal process next to PostgreSQL and Redis server processes |
 | Ollama and Bedrock client wiring | **Partly verified** | The real client libraries talk to local stand-in servers (request shape, SigV4 signing, streaming, tool calls, error handling). **Not** a real Ollama or a real Bedrock |
-| `docker-compose.yml` is valid | **Syntax only** | `docker compose config` passes. The image was **not built** and the stack was **not started** here (no Docker daemon). The `container` job in CI does both on its first run |
-| GitHub Actions workflow | **Not run** | YAML parses; the workflow itself has never executed |
-| Terraform | **Not validated** | HCL parses and every variable/resource reference resolves, checked with a script. `terraform validate`, `plan` and `apply` were **never run** (the binary could not be downloaded). The `terraform` CI job runs `fmt` and `validate` |
+| The Docker image builds and `docker compose up` starts agent + PostgreSQL + Redis | **Verified** (2026-12-02) | Run by the repository owner on Windows with Docker Desktop: image built, all three containers healthy, `scripts/smoke_test.py` 9/9, and a pending approval survived `docker compose restart api` |
+| GitHub Actions workflow | **First run failed, fixed** | The first run failed on lint (the since-removed `course/` folder) and on one wrong Terraform argument. A re-run after the fix has not yet been recorded here |
+| Terraform | **Not applied; validated by CI only** | `terraform validate` in CI found one wrong argument (`aws_lb` needs `enable_deletion_protection`), now fixed. `plan` and `apply` were **never run** |
 | A real model's behaviour (answer quality, tool-calling reliability) | **Not tested** | Small local models are often poor at tool calling; try yours with `scripts/demo.py` and the red-team tests before relying on it |
 | `deploy/fly.toml`, `deploy/render.yaml` | **Drafts** | Unchanged and unvalidated |
 

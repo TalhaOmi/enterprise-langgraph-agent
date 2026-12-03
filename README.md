@@ -83,8 +83,9 @@ docs/               checklist · architecture · runbook
 `AGENT_CHECKPOINT_URL`; with more than one replica also `AGENT_REDIS_URL`. The app **refuses to boot in prod**
 with any insecure default. Durability is proven by tests against real Postgres and Redis and by
 `scripts/integration_test.py`, which restarts the agent and checks that a pending approval and the rate limit survive.
-**`docs/DEPLOY.md` lists exactly what was and was not verified** (the container image and the optional AWS
-Terraform in `infra/terraform` were not run by the author). AWS is optional: `docs/AWS_ARCHITECTURE.md`.
+**`docs/DEPLOY.md` lists exactly what was and was not verified** (the Docker image and compose stack were built and run on Windows with Docker Desktop on 2026-12-02: smoke test 9/9
+and state surviving a restart; the optional AWS Terraform in `infra/terraform` has **never been applied** and is still
+being validated in CI). AWS is optional: `docs/AWS_ARCHITECTURE.md`.
 
 ## Honest limits
 
