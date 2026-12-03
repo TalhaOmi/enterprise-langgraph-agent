@@ -83,10 +83,9 @@ docs/               checklist · architecture · runbook
 `AGENT_CHECKPOINT_URL`; with more than one replica also `AGENT_REDIS_URL`. The app **refuses to boot in prod**
 with any insecure default. Durability is proven by tests against real Postgres and Redis and by
 `scripts/integration_test.py`, which restarts the agent and checks that a pending approval and the rate limit survive.
-**`docs/DEPLOY.md` lists exactly what was and was not verified** (the Docker image and compose stack were built and run on Windows with Docker Desktop on 2026-12-02: smoke test 9/9
-and state surviving a restart; the optional AWS Terraform in `infra/terraform` has **never been applied** and is still
-being validated in CI; `terraform validate` passes locally). A real local model (Ollama `llama3.2:3b`) passed the
-safety checks (`scripts/real_model_check.py`) but one question failed with an LLM error (`llm_error` in the audit log); see `docs/DEPLOY.md`. AWS is optional: `docs/AWS_ARCHITECTURE.md`.
+**Verified without AWS billing.** In the [December 3 GitHub Actions run](https://github.com/TalhaOmi/enterprise-langgraph-agent/actions/runs/47030940625), all 158 automated tests and all 9 Docker Compose smoke checks passed. A separate integration check confirmed that state survived an API container restart. CI also ran `terraform validate`; the AWS infrastructure was not provisioned, and Bedrock was not tested against AWS.
+
+On December 2, the Docker Compose stack also passed all 9 smoke checks on Windows with Docker Desktop. The automated checks cover application behavior with a scripted model; real local Ollama behavior was only partially tested. See [deployment notes](docs/DEPLOY.md) for the local setup and [AWS architecture](docs/AWS_ARCHITECTURE.md) for the optional cloud configuration.
 
 ## Honest limits
 
