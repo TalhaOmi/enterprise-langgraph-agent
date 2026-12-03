@@ -85,7 +85,8 @@ with any insecure default. Durability is proven by tests against real Postgres a
 `scripts/integration_test.py`, which restarts the agent and checks that a pending approval and the rate limit survive.
 **`docs/DEPLOY.md` lists exactly what was and was not verified** (the Docker image and compose stack were built and run on Windows with Docker Desktop on 2026-12-02: smoke test 9/9
 and state surviving a restart; the optional AWS Terraform in `infra/terraform` has **never been applied** and is still
-being validated in CI). AWS is optional: `docs/AWS_ARCHITECTURE.md`.
+being validated in CI; `terraform validate` passes locally). A real local model (Ollama `llama3.2:3b`) passed the
+safety checks (`scripts/real_model_check.py`) but one policy answer was blocked by the output guard: see `docs/DEPLOY.md`). AWS is optional: `docs/AWS_ARCHITECTURE.md`.
 
 ## Honest limits
 
